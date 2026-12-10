@@ -11,7 +11,8 @@ public static partial class TopDecksArticles
 
     /// <summary>
     /// Tournament decklist articles are named "…-top-decks" (e.g. "los-angeles-top-decks",
-    /// "from-garen-to-annie-rq-houstons-top-decks") or "the-best-decks-out-of-bologna".
+    /// "from-garen-to-annie-rq-houstons-top-decks"), "the-best-decks-out-of-bologna"
+    /// or "best-ofs-for-the-european-championship".
     /// </summary>
     public static IReadOnlyList<Uri> FromSitemap(string xml)
     {
@@ -28,12 +29,17 @@ public static partial class TopDecksArticles
     /// <summary>Stable id of an article: the last segment of its address.</summary>
     public static string IdOf(Uri url) => url.AbsolutePath.TrimEnd('/').Split('/')[^1];
 
-    /// <summary>"Los Angeles’ Top Decks" → "Los Angeles"; "The Best Decks out of Bologna" → "Bologna".</summary>
+    /// <summary>
+    /// "Los Angeles’ Top Decks" → "Los Angeles"; "The Best Decks out of Bologna" → "Bologna";
+    /// "Best Ofs for the European Championship" → "European Championship".
+    /// </summary>
     public static string EventName(string title)
     {
         var clean = title.Replace('’', '\'').Trim();
         var bestOf = BestDecksOutOf().Match(clean);
         if (bestOf.Success) return bestOf.Groups["city"].Value.Trim();
+        var bestOfsFor = BestOfsFor().Match(clean);
+        if (bestOfsFor.Success) return bestOfsFor.Groups["event"].Value.Trim();
         var topDecks = TopDecksTitle().Match(clean);
         if (!topDecks.Success) return title.Trim();
         var name = topDecks.Groups["city"].Value;
@@ -41,11 +47,14 @@ public static partial class TopDecksArticles
         return RegionalQualifier().Replace(name, string.Empty).Trim();
     }
 
-    [GeneratedRegex(@"/(?:[a-z0-9-]*-top-decks|the-best-decks-out-of-[a-z0-9-]+)/?$")]
+    [GeneratedRegex(@"/(?:[a-z0-9-]*-top-decks|the-best-decks-out-of-[a-z0-9-]+|best-ofs?-for-[a-z0-9-]+)/?$")]
     private static partial Regex DeckArticle();
 
     [GeneratedRegex(@"^The Best Decks out of (?<city>.+)$", RegexOptions.IgnoreCase)]
     private static partial Regex BestDecksOutOf();
+
+    [GeneratedRegex(@"^Best[- ]Ofs?\s+for\s+(?:the\s+)?(?<event>.+)$", RegexOptions.IgnoreCase)]
+    private static partial Regex BestOfsFor();
 
     [GeneratedRegex(@"^(?<city>.+?)'s?\s+Top Decks$", RegexOptions.IgnoreCase)]
     private static partial Regex TopDecksTitle();
