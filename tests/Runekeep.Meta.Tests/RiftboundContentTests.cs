@@ -63,7 +63,7 @@ public class RiftboundContentTests
     [Fact]
     public void Reads_content_wrapped_in_data()
     {
-        var wrapped = $$"""{"data":{{Json}},"metadata":{"page":1}}""";
+        var wrapped = "{\"data\":" + Json + ",\"metadata\":{\"page\":1}}";
 
         var art = RiftboundContent.Art(RiftboundContent.Parse(wrapped));
 
