@@ -59,4 +59,16 @@ public class RiftboundContentTests
         Assert.DoesNotContain("thumb", json);
         Assert.DoesNotContain("contentVersion", json);
     }
+
+    [Fact]
+    public void Describes_the_shape_of_an_unexpected_response()
+    {
+        const string json = """{"game":"riftbound","data":[{"code":"OGN","items":[{"slug":"x","img":{"src":"https://a"}}]}]}""";
+
+        var text = RiftboundContent.Describe(json);
+
+        Assert.Contains("root: {game: String, data: Array(1)}", text);
+        Assert.Contains("first item: {code: String, items: Array(1)}", text);
+        Assert.Contains("\"img\":{\"src\":\"https://a\"}", text);
+    }
 }

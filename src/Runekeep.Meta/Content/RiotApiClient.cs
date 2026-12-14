@@ -6,8 +6,8 @@ namespace Runekeep.Meta.Content;
 /// </summary>
 public sealed class RiotApiClient(HttpClient http, string apiKey, string region = "americas")
 {
-    /// <summary>Every set and card (riftbound-content-v1); during the beta only "en" is available.</summary>
-    public async Task<RiftboundContentDto> GetRiftboundContentAsync(string locale = "en", CancellationToken ct = default)
+    /// <summary>Every set and card (riftbound-content-v1), as the raw JSON; during the beta only "en" is available.</summary>
+    public async Task<string> GetRiftboundContentJsonAsync(string locale = "en", CancellationToken ct = default)
     {
         var url = new Uri($"https://{region}.api.riotgames.com/riftbound/content/v1/contents?locale={Uri.EscapeDataString(locale)}");
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
@@ -16,6 +16,6 @@ public sealed class RiotApiClient(HttpClient http, string apiKey, string region 
         // The status code alone tells what went wrong (403: key or access, 429: rate limit); the body may not be JSON.
         if (!response.IsSuccessStatusCode)
             throw new HttpRequestException($"Riot API answered {(int)response.StatusCode} {response.ReasonPhrase}.", null, response.StatusCode);
-        return RiftboundContent.Parse(await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
+        return await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
     }
 }
