@@ -61,14 +61,25 @@ public class RiftboundContentTests
     }
 
     [Fact]
+    public void Reads_content_wrapped_in_data()
+    {
+        var wrapped = $$"""{"data":{{Json}},"metadata":{"page":1}}""";
+
+        var art = RiftboundContent.Art(RiftboundContent.Parse(wrapped));
+
+        Assert.Equal(3, art.Count);
+    }
+
+    [Fact]
     public void Describes_the_shape_of_an_unexpected_response()
     {
-        const string json = """{"game":"riftbound","data":[{"code":"OGN","items":[{"slug":"x","img":{"src":"https://a"}}]}]}""";
+        const string json = """{"data":{"game":"riftbound","items":[{"code":"OGN","cards":[{"slug":"x","img":{"src":"https://a"}}]}]},"metadata":{}}""";
 
         var text = RiftboundContent.Describe(json);
 
-        Assert.Contains("root: {game: String, data: Array(1)}", text);
-        Assert.Contains("first item: {code: String, items: Array(1)}", text);
-        Assert.Contains("\"img\":{\"src\":\"https://a\"}", text);
+        Assert.Contains("$.data: Object", text);
+        Assert.Contains("$.data.items: Array(1)", text);
+        Assert.Contains("$.data.items[0].cards[0].img.src: String", text);
+        Assert.Contains("sample: {\"slug\":\"x\",\"img\":{\"src\":\"https://a\"}}", text);
     }
 }
