@@ -37,7 +37,7 @@ else
         // A few codes in the log, to check they match the app's ("OGN-012", "OGN-039a"…), and which images were taken.
         Console.WriteLine($"  e.g. {string.Join(", ", art.Take(5).Select(a => $"{a.Code} (id {a.Id})"))}");
         Console.WriteLine($"  image {art[0].Image}, thumb {art[0].Thumb ?? "-"}");
-        if (content.Sets?.FirstOrDefault()?.Cards?.FirstOrDefault() is { } first)
+        if (content.Sets is [{ Cards: [var first, ..] }, ..])
             Console.WriteLine($"  media of {first.PublicCode}: {string.Join(", ", (first.Media ?? Enumerable.Empty<RiftboundMediaDto>()).Select(m => $"{m.Type} ({m.Name})"))}");
     }
     catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or FormatException or System.Text.Json.JsonException)
