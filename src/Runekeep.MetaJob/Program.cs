@@ -1,3 +1,4 @@
+using Runekeep.Meta.Content;
 using Runekeep.Meta.News;
 using Runekeep.Meta.Riot;
 using Runekeep.Meta.Snapshot;
@@ -8,6 +9,34 @@ var outputDirectory = args.Length > 0 ? args[0] : "site";
 using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(1) };
 http.DefaultRequestHeaders.UserAgent.ParseAdd("Runekeep-MetaJob/1.0 (+https://github.com/AlessioBucheri/runekeep-api)");
 var client = new RiotNewsClient(http);
+
+// Card art from the Riot API, on its own like the news: without a key (local runs, forks) it is skipped.
+var apiKey = Environment.GetEnvironmentVariable("RIOT_API_KEY");
+if (string.IsNullOrWhiteSpace(apiKey))
+{
+    Console.WriteLine("RIOT_API_KEY not set: riot-cards.json skipped.");
+}
+else
+{
+    try
+    {
+        var region = Environment.GetEnvironmentVariable("RIOT_API_REGION") is { Length: > 0 } r ? r : "americas";
+        var content = await new RiotApiClient(http, apiKey.Trim(), region).GetRiftboundContentAsync();
+        var art = RiftboundContent.Art(content);
+        if (art.Count == 0) throw new FormatException("No card art in the Riot API response: refusing to publish an empty file.");
+        var path = await CardArtSnapshotWriter.WriteAsync(
+            new CardArtSnapshot(CardArtSnapshot.CurrentVersion, "riot-api", DateTimeOffset.UtcNow, content.Version, art),
+            outputDirectory);
+        Console.WriteLine($"Wrote art of {art.Count} printings from {content.Sets?.Count ?? 0} sets to {path}");
+        // A few codes in the log, to check they match the app's ("OGN-012", "OGN-039a"…).
+        Console.WriteLine($"  e.g. {string.Join(", ", art.Take(5).Select(a => $"{a.Code} (id {a.Id})"))}");
+    }
+    catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or FormatException or System.Text.Json.JsonException)
+    {
+        // The app keeps the art list it already has, and falls back to the old images.
+        Console.Error.WriteLine($"Riot API content failed: {ex.Message}");
+    }
+}
 
 // News first and on its own: if it fails, the decklists are still published (and vice versa).
 try
