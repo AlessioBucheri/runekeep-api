@@ -36,50 +36,64 @@ public static partial class RiftboundContent
 {
     private static readonly JsonSerializerOptions Options = new() { PropertyNameCaseInsensitive = true };
 
-    public static RiftboundContentDto Parse(string json) =>
-        JsonSerializer.Deserialize<RiftboundContentDto>(json, Options)
-        ?? throw new FormatException("Empty Riftbound content response.");
-
-    /// <summary>
-    /// Shape of a response, for the job's log when no art is found: top-level fields, the fields of
-    /// the first set and the first card in full (public card data; the API key is never in it).
-    /// </summary>
-    public static string Describe(string json, int maxCardLength = 2000)
+    /// <summary>Reads the response; the content may come wrapped as { "data": { … }, "metadata": { … } }.</summary>
+    public static RiftboundContentDto Parse(string json)
     {
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
-        var lines = new List<string> { $"root: {Shape(root)}" };
-        if (FirstArrayItem(root) is { } set)
+        var content = root.ValueKind == JsonValueKind.Object
+            && root.TryGetProperty("data", out var data)
+            && data.ValueKind == JsonValueKind.Object
+                ? data
+                : root;
+        return content.Deserialize<RiftboundContentDto>(Options)
+            ?? throw new FormatException("Empty Riftbound content response.");
+    }
+
+    /// <summary>
+    /// Shape of a response, for the job's log when no art is found: every field down to a few levels
+    /// (arrays through their first item), then the first item of the deepest array in full
+    /// (public card data; the API key is never in it).
+    /// </summary>
+    public static string Describe(string json, int maxDepth = 8, int maxSampleLength = 2000)
+    {
+        using var doc = JsonDocument.Parse(json);
+        var lines = new List<string>();
+        JsonElement? sample = null;
+        var sampleDepth = -1;
+
+        void Walk(JsonElement e, string path, int depth)
         {
-            lines.Add($"first item: {Shape(set)}");
-            if (FirstArrayItem(set) is { } card)
+            if (lines.Count >= 120) return;
+            switch (e.ValueKind)
             {
-                var raw = card.GetRawText();
-                lines.Add($"first nested item: {(raw.Length > maxCardLength ? raw[..maxCardLength] + "…" : raw)}");
+                case JsonValueKind.Object:
+                    foreach (var p in e.EnumerateObject())
+                    {
+                        var child = $"{path}.{p.Name}";
+                        lines.Add($"{child}: {Kind(p.Value)}");
+                        if (depth < maxDepth) Walk(p.Value, child, depth + 1);
+                    }
+                    break;
+                case JsonValueKind.Array when e.GetArrayLength() > 0:
+                    if (depth > sampleDepth) (sample, sampleDepth) = (e[0], depth);
+                    if (depth < maxDepth) Walk(e[0], $"{path}[0]", depth + 1);
+                    break;
             }
+        }
+
+        Walk(doc.RootElement, "$", 0);
+        if (sample is { } item)
+        {
+            var raw = item.GetRawText();
+            lines.Add($"sample: {(raw.Length > maxSampleLength ? raw[..maxSampleLength] + "…" : raw)}");
         }
         return string.Join(Environment.NewLine, lines);
     }
 
-    /// <summary>"{game: String, sets: Array(12)}" or "Array(12)".</summary>
-    private static string Shape(JsonElement e) => e.ValueKind switch
-    {
-        JsonValueKind.Object => "{" + string.Join(", ", e.EnumerateObject().Select(p => $"{p.Name}: {Kind(p.Value)}")) + "}",
-        _ => Kind(e),
-    };
-
+    /// <summary>"String", "Object" or "Array(12)".</summary>
     private static string Kind(JsonElement e) =>
         e.ValueKind == JsonValueKind.Array ? $"Array({e.GetArrayLength()})" : e.ValueKind.ToString();
-
-    /// <summary>The first element of the first non-empty array: the element itself, or inside an object.</summary>
-    private static JsonElement? FirstArrayItem(JsonElement e)
-    {
-        if (e.ValueKind == JsonValueKind.Array) return e.GetArrayLength() > 0 ? e[0] : null;
-        if (e.ValueKind != JsonValueKind.Object) return null;
-        foreach (var p in e.EnumerateObject())
-            if (p.Value.ValueKind == JsonValueKind.Array && p.Value.GetArrayLength() > 0) return p.Value[0];
-        return null;
-    }
 
     /// <summary>One entry per card that has art; the first one wins when two share a code.</summary>
     public static IReadOnlyList<CardArt> Art(RiftboundContentDto content) =>
