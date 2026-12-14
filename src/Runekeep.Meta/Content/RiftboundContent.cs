@@ -19,17 +19,20 @@ public sealed record RiftboundSetDto(
     [property: JsonPropertyName("name")] string? Name,
     [property: JsonPropertyName("cards")] IReadOnlyList<RiftboundCardDto>? Cards);
 
+/// <summary>One printing. <see cref="PublicCode"/> is the code printed on the card, e.g. "OGN-001/298".</summary>
 public sealed record RiftboundCardDto(
     [property: JsonPropertyName("id")] string? Id,
     [property: JsonPropertyName("name")] string? Name,
-    [property: JsonPropertyName("set")] string? Set,
+    [property: JsonPropertyName("setId")] string? SetId,
     [property: JsonPropertyName("collectorNumber")] int? CollectorNumber,
-    [property: JsonPropertyName("art")] RiftboundArtDto? Art);
+    [property: JsonPropertyName("publicCode")] string? PublicCode,
+    [property: JsonPropertyName("media")] IReadOnlyList<RiftboundMediaDto>? Media);
 
-public sealed record RiftboundArtDto(
-    [property: JsonPropertyName("artist")] string? Artist,
-    [property: JsonPropertyName("fullURL")] string? FullUrl,
-    [property: JsonPropertyName("thumbnailURL")] string? ThumbnailUrl);
+/// <summary>An image of the card; <see cref="Type"/> tells which (full card, thumbnail…).</summary>
+public sealed record RiftboundMediaDto(
+    [property: JsonPropertyName("type")] string? Type,
+    [property: JsonPropertyName("url")] string? Url,
+    [property: JsonPropertyName("name")] string? Name);
 
 /// <summary>Turns the API response into the art list the app reads, keyed by printed code ("OGN-012").</summary>
 public static partial class RiftboundContent
@@ -76,7 +79,7 @@ public static partial class RiftboundContent
                     }
                     break;
                 case JsonValueKind.Array when e.GetArrayLength() > 0:
-                    if (depth > sampleDepth) (sample, sampleDepth) = (e[0], depth);
+                    if (depth > sampleDepth && e[0].ValueKind == JsonValueKind.Object) (sample, sampleDepth) = (e[0], depth);
                     if (depth < maxDepth) Walk(e[0], $"{path}[0]", depth + 1);
                     break;
             }
@@ -105,27 +108,46 @@ public static partial class RiftboundContent
             .ToList();
 
     /// <summary>
-    /// The printed code of a card: its id when Riot already uses that form ("OGN-012", "OGN-039a",
-    /// "OGN-R03"), otherwise the set and the collector number padded to three digits.
-    /// The app compares codes ignoring case.
+    /// The printed code of a card, as the app writes it ("OGN-012", "OGN-039a", "OGN-R03"): the public
+    /// code without the set size ("OGN-012/298" → "OGN-012"), else the id when it has that form, else the
+    /// set and the collector number padded to three digits. The app compares codes ignoring case.
     /// </summary>
     public static string? CodeOf(RiftboundCardDto card, string? setId)
     {
-        var id = card.Id?.Trim();
-        if (id is not null && PrintedCode().IsMatch(id)) return id;
-        var set = (card.Set ?? setId)?.Trim();
+        foreach (var candidate in new[] { card.PublicCode?.Split('/')[0], card.Id })
+        {
+            var code = candidate?.Trim();
+            if (code is not null && PrintedCode().IsMatch(code)) return code;
+        }
+        var set = (card.SetId ?? setId)?.Trim();
         return string.IsNullOrEmpty(set) || card.CollectorNumber is not > 0
             ? null
             : $"{set.ToUpperInvariant()}-{card.CollectorNumber:D3}";
     }
 
+    /// <summary>
+    /// The full card image and, when there is one, a smaller one: a medium whose type names the whole
+    /// card ("card", "front", "full") wins, then any medium that is not a thumbnail.
+    /// </summary>
+    public static (string? Image, string? Thumb) ImagesOf(RiftboundCardDto card)
+    {
+        var media = (card.Media ?? Enumerable.Empty<RiftboundMediaDto>())
+            .Select(m => (Type: m.Type?.ToLowerInvariant() ?? string.Empty, Url: HttpsOrNull(m.Url)))
+            .Where(m => m.Url is not null)
+            .ToList();
+        bool IsThumb(string type) => type.Contains("thumb") || type.Contains("small");
+        var image = media.FirstOrDefault(m => !IsThumb(m.Type) && WholeCard().IsMatch(m.Type)).Url
+            ?? media.FirstOrDefault(m => !IsThumb(m.Type)).Url
+            ?? media.FirstOrDefault().Url;
+        var thumb = media.FirstOrDefault(m => IsThumb(m.Type)).Url;
+        return (image, thumb);
+    }
+
     private static CardArt? ToArt(RiftboundSetDto set, RiftboundCardDto card)
     {
-        var image = HttpsOrNull(card.Art?.FullUrl);
+        var (image, thumb) = ImagesOf(card);
         var code = CodeOf(card, set.Id);
-        return image is null || code is null
-            ? null
-            : new CardArt(code, card.Id ?? code, card.Name, image, HttpsOrNull(card.Art?.ThumbnailUrl), card.Art?.Artist);
+        return image is null || code is null ? null : new CardArt(code, card.Id ?? code, card.Name, image, thumb, null);
     }
 
     private static string? HttpsOrNull(string? url) =>
@@ -133,4 +155,7 @@ public static partial class RiftboundContent
 
     [GeneratedRegex(@"^[A-Za-z]{2,4}-[A-Za-z]?\d{1,3}[A-Za-z]?(?:-[A-Za-z]+)?$")]
     private static partial Regex PrintedCode();
+
+    [GeneratedRegex("card|front|full")]
+    private static partial Regex WholeCard();
 }
