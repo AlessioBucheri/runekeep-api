@@ -21,9 +21,15 @@ else
     try
     {
         var region = Environment.GetEnvironmentVariable("RIOT_API_REGION") is { Length: > 0 } r ? r : "americas";
-        var content = await new RiotApiClient(http, apiKey.Trim(), region).GetRiftboundContentAsync();
+        var json = await new RiotApiClient(http, apiKey.Trim(), region).GetRiftboundContentJsonAsync();
+        var content = RiftboundContent.Parse(json);
         var art = RiftboundContent.Art(content);
-        if (art.Count == 0) throw new FormatException("No card art in the Riot API response: refusing to publish an empty file.");
+        if (art.Count == 0)
+        {
+            // Shows how the response is built, to adapt the reader if Riot names the fields differently.
+            Console.Error.WriteLine(RiftboundContent.Describe(json));
+            throw new FormatException("No card art in the Riot API response: refusing to publish an empty file.");
+        }
         var path = await CardArtSnapshotWriter.WriteAsync(
             new CardArtSnapshot(CardArtSnapshot.CurrentVersion, "riot-api", DateTimeOffset.UtcNow, content.Version, art),
             outputDirectory);

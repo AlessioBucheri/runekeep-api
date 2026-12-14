@@ -40,6 +40,47 @@ public static partial class RiftboundContent
         JsonSerializer.Deserialize<RiftboundContentDto>(json, Options)
         ?? throw new FormatException("Empty Riftbound content response.");
 
+    /// <summary>
+    /// Shape of a response, for the job's log when no art is found: top-level fields, the fields of
+    /// the first set and the first card in full (public card data; the API key is never in it).
+    /// </summary>
+    public static string Describe(string json, int maxCardLength = 2000)
+    {
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        var lines = new List<string> { $"root: {Shape(root)}" };
+        if (FirstArrayItem(root) is { } set)
+        {
+            lines.Add($"first item: {Shape(set)}");
+            if (FirstArrayItem(set) is { } card)
+            {
+                var raw = card.GetRawText();
+                lines.Add($"first nested item: {(raw.Length > maxCardLength ? raw[..maxCardLength] + "…" : raw)}");
+            }
+        }
+        return string.Join(Environment.NewLine, lines);
+    }
+
+    /// <summary>"{game: String, sets: Array(12)}" or "Array(12)".</summary>
+    private static string Shape(JsonElement e) => e.ValueKind switch
+    {
+        JsonValueKind.Object => "{" + string.Join(", ", e.EnumerateObject().Select(p => $"{p.Name}: {Kind(p.Value)}")) + "}",
+        _ => Kind(e),
+    };
+
+    private static string Kind(JsonElement e) =>
+        e.ValueKind == JsonValueKind.Array ? $"Array({e.GetArrayLength()})" : e.ValueKind.ToString();
+
+    /// <summary>The first element of the first non-empty array: the element itself, or inside an object.</summary>
+    private static JsonElement? FirstArrayItem(JsonElement e)
+    {
+        if (e.ValueKind == JsonValueKind.Array) return e.GetArrayLength() > 0 ? e[0] : null;
+        if (e.ValueKind != JsonValueKind.Object) return null;
+        foreach (var p in e.EnumerateObject())
+            if (p.Value.ValueKind == JsonValueKind.Array && p.Value.GetArrayLength() > 0) return p.Value[0];
+        return null;
+    }
+
     /// <summary>One entry per card that has art; the first one wins when two share a code.</summary>
     public static IReadOnlyList<CardArt> Art(RiftboundContentDto content) =>
         (content.Sets ?? Enumerable.Empty<RiftboundSetDto>())
