@@ -35,8 +35,11 @@ jobs:
       - name: Scarica i prezzi e crea prices.json
         run: dotnet run --no-build --configuration Release --project src/Runekeep.PriceJob -- site
       # Optional: if Riot's site does not answer, the prices are published anyway and the app keeps its decklists.
-      - name: Raccogli le decklist dei tornei e crea meta-decks.json
+      # With the RIOT_API_KEY secret it also writes riot-cards.json (official card art from the Riot API).
+      - name: Raccogli decklist, notizie e immagini ufficiali
         continue-on-error: true
+        env:
+          RIOT_API_KEY: ${{ secrets.RIOT_API_KEY }}
         run: dotnet run --no-build --configuration Release --project src/Runekeep.MetaJob -- site
       # Presentation page and privacy policy (website/) published next to prices.json.
       - name: Sito di presentazione
